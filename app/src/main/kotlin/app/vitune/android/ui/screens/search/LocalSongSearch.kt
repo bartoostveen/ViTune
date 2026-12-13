@@ -58,7 +58,7 @@ fun LocalSongSearch(
     modifier: Modifier = Modifier,
     state: TextFieldState = rememberTextFieldState(),
     decorator: TextFieldDecorator? = null
-) {
+) = Box(modifier = modifier) {
     val (colorPalette, typography) = LocalAppearance.current
     val binder = LocalPlayerServiceBinder.current
     val menuState = LocalMenuState.current
@@ -82,70 +82,69 @@ fun LocalSongSearch(
 
     val [currentMediaId, playing] = playingSong(binder)
 
-    Box(modifier = modifier) {
-        LazyColumn(
-            state = lazyListState,
-            contentPadding = LocalPlayerAwareWindowInsets.current
-                .only(WindowInsetsSides.Vertical + WindowInsetsSides.End).asPaddingValues(),
-            modifier = Modifier.fillMaxSize()
+    LazyColumn(
+        state = lazyListState,
+        contentPadding = LocalPlayerAwareWindowInsets.current
+            .only(WindowInsetsSides.Vertical + WindowInsetsSides.End)
+            .asPaddingValues(),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        item(
+            key = "header",
+            contentType = 0
         ) {
-            item(
-                key = "header",
-                contentType = 0
-            ) {
-                Header(
-                    titleContent = {
-                        BasicTextField(
-                            state = state,
-                            textStyle = typography.xxl.medium.align(TextAlign.End),
-                            lineLimits = TextFieldLineLimits.SingleLine,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            cursorBrush = SolidColor(colorPalette.text),
-                            decorator = decorator
-                        )
-                    },
-                    actionsContent = {
-                        if (state.text.isNotEmpty()) SecondaryTextButton(
-                            text = stringResource(R.string.clear),
-                            onClick = { state.clearText() }
-                        )
-                    }
-                )
-            }
-
-            items(
-                items = items,
-                key = Song::id
-            ) { song ->
-                SongItem(
-                    modifier = Modifier
-                        .combinedClickable(
-                            onLongClick = {
-                                menuState.display {
-                                    InHistoryMediaItemMenu(
-                                        song = song,
-                                        onDismiss = menuState::hide
-                                    )
-                                }
-                            },
-                            onClick = {
-                                val mediaItem = song.asMediaItem
-                                binder?.stopRadio()
-                                binder?.player?.forcePlay(mediaItem)
-                                binder?.setupRadio(
-                                    NavigationEndpoint.Endpoint.Watch(videoId = mediaItem.mediaId)
-                                )
-                            }
-                        )
-                        .animateItem(),
-                    song = song,
-                    thumbnailSize = Dimensions.thumbnails.song,
-                    // TODO: refactor out a simple 'song list' in order to fix this kind of repetition
-                    isPlaying = playing && currentMediaId == song.id
-                )
-            }
+            Header(
+                titleContent = {
+                    BasicTextField(
+                        state = state,
+                        textStyle = typography.xxl.medium.align(TextAlign.End),
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        cursorBrush = SolidColor(colorPalette.text),
+                        decorator = decorator
+                    )
+                },
+                actionsContent = {
+                    if (state.text.isNotEmpty()) SecondaryTextButton(
+                        text = stringResource(R.string.clear),
+                        onClick = { state.clearText() }
+                    )
+                }
+            )
         }
 
-        FloatingActionsContainerWithScrollToTop(lazyListState = lazyListState)
+        items(
+            items = items,
+            key = Song::id
+        ) { song ->
+            SongItem(
+                modifier = Modifier
+                    .combinedClickable(
+                        onLongClick = {
+                            menuState.display {
+                                InHistoryMediaItemMenu(
+                                    song = song,
+                                    onDismiss = menuState::hide
+                                )
+                            }
+                        },
+                        onClick = {
+                            val mediaItem = song.asMediaItem
+                            binder?.stopRadio()
+                            binder?.player?.forcePlay(mediaItem)
+                            binder?.setupRadio(
+                                NavigationEndpoint.Endpoint.Watch(videoId = mediaItem.mediaId)
+                            )
+                        }
+                    )
+                    .animateItem(),
+                song = song,
+                thumbnailSize = Dimensions.thumbnails.song,
+                // TODO: refactor out a simple 'song list' in order to fix this kind of repetition
+                isPlaying = playing && currentMediaId == song.id
+            )
+        }
     }
+
+    FloatingActionsContainerWithScrollToTop(lazyListState = lazyListState)
 }

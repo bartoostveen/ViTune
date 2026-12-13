@@ -32,12 +32,8 @@ fun SearchScreen(
     onViewPlaylist: (String) -> Unit
 ) {
     val saveableStateHolder = rememberSaveableStateHolder()
-
     val [tabIndex, onTabChanged] = rememberSaveable { mutableIntStateOf(0) }
-
-    val state = rememberTextFieldState(
-        initialText = initialText
-    )
+    val state = rememberTextFieldState(initialText = initialText)
 
     PersistMapCleanup(prefix = "search/")
 
