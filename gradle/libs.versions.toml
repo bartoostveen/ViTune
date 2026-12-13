@@ -12,7 +12,7 @@ ktor = "3.6.2"
 detekt = "2.0.0-alpha.7"
 workmanager = "2.12.0"
 credentials = "1.6.0"
-coil = "3.6.3"
+coil = "3.7.0"
 
 [plugins]
 android_application = { id = "com.android.application", version.ref = "agp" }
