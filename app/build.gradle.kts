@@ -227,6 +227,7 @@ dependencies {
     implementation(libs.slf4j)
     implementation(libs.logback)
 
+    implementation(projects.providers.common)
     implementation(projects.providers.github)
     implementation(projects.providers.innertube)
     implementation(projects.providers.kugou)

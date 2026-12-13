@@ -57,7 +57,7 @@ import kotlin.time.Duration.Companion.milliseconds
 fun LocalSongSearch(
     modifier: Modifier = Modifier,
     state: TextFieldState = rememberTextFieldState(),
-    decorator: TextFieldDecorator? = null,
+    decorator: TextFieldDecorator? = null
 ) {
     val (colorPalette, typography) = LocalAppearance.current
     val binder = LocalPlayerServiceBinder.current
@@ -73,7 +73,7 @@ fun LocalSongSearch(
                 if (query.isEmpty()) return@collect
 
                 Database
-                    .search("%${query}%")
+                    .search("%$query%")
                     .collect { items = it.toImmutableList() }
             }
     }

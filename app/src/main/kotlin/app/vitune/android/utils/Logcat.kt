@@ -63,7 +63,9 @@ sealed interface Logcat : Parcelable {
     companion object {
         // @formatter:off
         @Suppress("MaximumLineLength")
-        private val regex = "^(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}.\\d{3})\\s+(\\w)/(.+?)\\(\\s*(\\d+)\\): (.*)$".toRegex()
+        private val regex =
+            """^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}.\d{3})\s+(\w)/(.+?)\(\s*(\d+)\): (.*)$"""
+                .toRegex()
         // @formatter:on
 
         private fun String.toLine(id: Int) = runCatching {

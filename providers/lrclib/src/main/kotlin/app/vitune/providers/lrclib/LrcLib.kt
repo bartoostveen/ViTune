@@ -114,8 +114,8 @@ object LrcLib {
 }
 
 object LrcParser {
-    private val lyricRegex = "^\\[(\\d{2,}):(\\d{2}).(\\d{2,3})](.*)$".toRegex()
-    private val metadataRegex = "^\\[(.+?):(.*?)]$".toRegex()
+    private val lyricRegex = """^\[(\d{2,}):(\d{2}).(\d{2,3})](.*)$""".toRegex()
+    private val metadataRegex = """^\[(.+?):(.*?)]$""".toRegex()
 
     sealed interface Line {
         val raw: String?

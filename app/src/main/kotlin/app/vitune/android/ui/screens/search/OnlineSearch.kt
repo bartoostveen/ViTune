@@ -84,7 +84,7 @@ fun OnlineSearch(
     focused: Boolean,
     modifier: Modifier = Modifier,
     state: TextFieldState = rememberTextFieldState(),
-    decorator: TextFieldDecorator? = null,
+    decorator: TextFieldDecorator? = null
 ) = Box(modifier = modifier) {
     val (colorPalette, typography) = LocalAppearance.current
 
@@ -98,7 +98,7 @@ fun OnlineSearch(
             .distinctUntilChanged()
             .debounce(100.milliseconds)
             .collect { query ->
-                Database.queries("%${query}%")
+                Database.queries("%$query%")
                     .distinctUntilChanged { old, new -> old.size == new.size }
                     .collect { history = it.toImmutableList() }
             }

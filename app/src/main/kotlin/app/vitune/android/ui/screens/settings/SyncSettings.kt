@@ -22,11 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.password
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEachIndexed
 import androidx.credentials.CredentialManager
@@ -52,6 +49,7 @@ import app.vitune.compose.persist.persistList
 import app.vitune.core.ui.LocalAppearance
 import app.vitune.providers.piped.Piped
 import app.vitune.providers.piped.models.Instance
+import app.vitune.providers.utils.ensureActive
 import io.ktor.http.Url
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
@@ -122,7 +120,7 @@ fun SyncSettings(
                                 username = it.id
                                 password = it.password
                             }
-                        }.getOrNull()
+                        }.ensureActive()
                         backgroundLoading = false
                     }
 
@@ -163,7 +161,7 @@ fun SyncSettings(
                             onValueChange = { customInstance = it },
                             modifier = Modifier.fillMaxWidth(),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                            hintText = stringResource(R.string.base_api_url),
+                            hintText = stringResource(R.string.base_api_url)
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -172,7 +170,7 @@ fun SyncSettings(
                         onValueChange = { username = it },
                         modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        hintText = stringResource(R.string.username),
+                        hintText = stringResource(R.string.username)
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -233,7 +231,7 @@ fun SyncSettings(
                                             username = username,
                                             password = password
                                         )
-                                    }
+                                    }.ensureActive()
 
                                     linkingPiped = false
                                 }

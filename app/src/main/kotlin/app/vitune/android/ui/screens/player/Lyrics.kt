@@ -672,7 +672,7 @@ fun LrcLibSearchDialog(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp),
-        lineLimits = TextFieldLineLimits.SingleLine,
+        lineLimits = TextFieldLineLimits.SingleLine
     )
     Spacer(modifier = Modifier.height(8.dp))
 
