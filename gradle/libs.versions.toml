@@ -9,7 +9,7 @@ agp = "9.5.3"
 room = "2.8.5"
 media3 = "1.11.1"
 ktor = "3.6.2"
-detekt = "2.0.0-alpha.7"
+detekt = "2.0.0-alpha.8"
 workmanager = "2.12.0"
 credentials = "1.6.0"
 coil = "3.7.0"
@@ -85,5 +85,5 @@ monet = { module = "com.github.KieronQuinn:MonetCompat", version = "0.4.1" }
 
 desugaring = { module = "com.android.tools:desugar_jdk_libs", version = "2.1.5" }
 
-detekt_compose = { module = "io.nlopez.compose.rules:detekt", version = "0.6.10" }
+detekt_compose = { module = "io.nlopez.compose.rules:detekt", version = "0.7.0" }
 detekt_formatting = { module = "dev.detekt:detekt-rules-ktlint-wrapper", version.ref = "detekt" }
