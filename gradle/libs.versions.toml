@@ -8,7 +8,7 @@ agp = "9.5.3"
 
 room = "2.8.5"
 media3 = "1.11.2"
-ktor = "3.6.2"
+ktor = "3.6.3"
 detekt = "2.0.0-alpha.8"
 workmanager = "2.12.0"
 credentials = "1.6.0"
