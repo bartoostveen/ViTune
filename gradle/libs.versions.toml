@@ -27,7 +27,7 @@ detekt = { id = "dev.detekt", version.ref = "detekt" }
 chaquo = { id = "com.chaquo.python", version = "17.2.0" }
 
 [libraries]
-core_ktx = { module = "androidx.core:core-ktx", version = "1.19.1" }
+core_ktx = { module = "androidx.core:core-ktx", version = "1.20.0" }
 
 kotlin_coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version = "1.11.0" }
 kotlin_datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version = "0.8.0" }
