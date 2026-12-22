@@ -268,6 +268,9 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
             binder.playFromSearch(query)
         }
 
+        override fun onCustomAction(action: String, extras: Bundle?) =
+            binder.handleCustomAction(action)
+
         @Suppress("CyclomaticComplexMethod")
         @OptIn(UnstableApi::class)
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {

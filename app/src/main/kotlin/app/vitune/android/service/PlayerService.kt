@@ -1257,6 +1257,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     ?.let { playRadio(it) }
             }
         }
+
+        fun handleCustomAction(action: String) = when (action) {
+            LIKE_ACTION -> likeAction()
+            LOOP_ACTION -> loopAction()
+            else -> Unit
+        }
     }
 
     private fun likeAction() = mediaItemState.value?.let { mediaItem ->
@@ -1296,10 +1302,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         override fun onCustomAction(action: String, extras: Bundle?) {
             super.onCustomAction(action, extras)
-            when (action) {
-                LIKE_ACTION -> likeAction()
-                LOOP_ACTION -> loopAction()
-            }
+            binder.handleCustomAction(action)
         }
     }
 
