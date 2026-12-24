@@ -48,6 +48,7 @@ import app.vitune.core.ui.LocalAppearance
 import app.vitune.providers.innertube.models.NavigationEndpoint
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.time.Duration.Companion.milliseconds
@@ -66,11 +67,11 @@ fun LocalSongSearch(
     var items by persistList<Song>("search/local/songs")
 
     LaunchedEffect(state) {
-        snapshotFlow { state.text }
+        snapshotFlow { state.text.toString() }
             .distinctUntilChanged()
             .debounce(100.milliseconds)
-            .collect { query ->
-                if (query.isEmpty()) return@collect
+            .collectLatest { query ->
+                if (query.isEmpty()) return@collectLatest
 
                 Database
                     .search("%$query%")
