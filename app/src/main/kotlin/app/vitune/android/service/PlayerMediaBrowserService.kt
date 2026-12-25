@@ -279,7 +279,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
 
             coroutineScope.launch {
                 val mediaItems = when (data.getOrNull(0)?.let { MediaId(it) }) {
-                    MediaId.SHUFFLE -> lastSongs
+                    MediaId.SHUFFLE -> lastSongs.shuffled()
 
                     MediaId.SONGS -> data.getOrNull(1)?.let { songId ->
                         index = lastSongs.indexOfFirst { it.id == songId }
