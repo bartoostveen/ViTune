@@ -135,14 +135,56 @@ data class Context(
             client = Client(
                 clientId = 5,
                 clientName = "IOS",
-                clientVersion = "20.03.02",
+                clientVersion = "20.10.4",
                 deviceMake = "Apple",
                 deviceModel = "iPhone16,2",
                 osName = "iPhone",
-                osVersion = "18.2.1.22C161",
+                osVersion = "18.3.2.22D82",
                 acceptHeader = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
                 userAgent = UserAgents.IOS,
                 apiKey = "AIzaSyB-63vPrdThhKuerbB2N_l7Kwwcxj6yUAc",
+                music = false
+            )
+        )
+
+        val DefaultAndroidVR = Context(
+            client = Client(
+                clientId = 28,
+                clientName = "ANDROID_VR",
+                clientVersion = "1.65.10",
+                deviceMake = "Oculus",
+                deviceModel = "Quest 3",
+                osName = "Android",
+                osVersion = "12L",
+                androidSdkVersion = 32,
+                userAgent = UserAgents.ANDROID_VR,
+                music = false
+            )
+        )
+
+        val DefaultAndroid = Context(
+            client = Client(
+                clientId = 3,
+                clientName = "ANDROID",
+                clientVersion = "20.10.38",
+                osName = "Android",
+                osVersion = "11",
+                androidSdkVersion = 30,
+                userAgent = UserAgents.ANDROID,
+                music = false
+            )
+        )
+
+        val DefaultVisionOS = Context(
+            client = Client(
+                clientId = 101,
+                clientName = "VISIONOS",
+                clientVersion = "0.1",
+                deviceMake = "Apple",
+                deviceModel = "RealityDevice14,1",
+                osName = "visionOS",
+                osVersion = "1.3.21O771",
+                userAgent = UserAgents.VISIONOS,
                 music = false
             )
         )
@@ -191,6 +233,12 @@ object UserAgents {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/74.0.3729.157 Safari/537.36"
     const val ANDROID_MUSIC =
         "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 11) gzip"
-    const val IOS = "com.google.ios.youtube/20.03.02 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X;)"
+    const val ANDROID_VR =
+        "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+    const val ANDROID =
+        "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip"
+    const val IOS = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+    const val VISIONOS =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15"
     const val TV = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version"
 }

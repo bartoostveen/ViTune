@@ -41,7 +41,7 @@ private suspend fun Innertube.tryContexts(
             }.body<PlayerResponse>().also { logger.info("Got $it") }
         }
             ?.getOrNull()
-            ?.takeIf { checkIsValid && it.isValid }
+            ?.takeIf { !checkIsValid || it.isValid }
             ?.let {
                 return it.copy(
                     cpn = cpn,
@@ -55,7 +55,9 @@ private suspend fun Innertube.tryContexts(
 
 private val PlayerResponse.isValid
     get() = playabilityStatus?.status == "OK" &&
-        streamingData?.adaptiveFormats?.any { it.url != null || it.signatureCipher != null } == true
+        streamingData?.adaptiveFormats?.any {
+            it.url != null && it.mimeType.startsWith("audio/")
+        } == true
 
 suspend fun Innertube.player(
     body: PlayerBody,
@@ -64,9 +66,9 @@ suspend fun Innertube.player(
     tryContexts(
         body = body,
         checkIsValid = checkIsValid,
+        Context.DefaultAndroidVR,
+        Context.DefaultAndroid,
         Context.DefaultIOS,
-        Context.DefaultWeb,
-        Context.DefaultAndroidMusic,
-        Context.DefaultTV
+        Context.DefaultVisionOS
     )
 }
