@@ -17,10 +17,12 @@ import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.PresetReverb
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.support.v4.media.session.MediaSessionCompat
 import android.text.format.DateUtils
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -127,7 +129,9 @@ import app.vitune.providers.sponsorblock.SponsorBlock
 import app.vitune.providers.sponsorblock.models.Action
 import app.vitune.providers.sponsorblock.models.Category
 import app.vitune.providers.sponsorblock.requests.segments
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -160,12 +164,15 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import java.io.IOException
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import android.os.Binder as AndroidBinder
 
 const val LOCAL_KEY_PREFIX = "local:"
 private const val TAG = "PlayerService"
+private const val TIMING_TAG = "PlayerService/Timing"
 
 @get:OptIn(UnstableApi::class)
 val DataSpec.isLocal get() = key?.startsWith(LOCAL_KEY_PREFIX) == true
@@ -230,6 +237,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private lateinit var bitmapProvider: BitmapProvider
 
     private val coroutineScope = CoroutineScope(Dispatchers.IO + Job())
+    private val streamUriCache = UriCache<String, ResolvedStreamMeta>()
+    private val inFlightResolves = ConcurrentHashMap<String, Deferred<ResolvedStream>>()
+    private val forceYtDlpIds: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
     private var preferenceUpdaterJob: Job? = null
     private var volumeNormalizationJob: Job? = null
     private var sponsorBlockJob: Job? = null
@@ -515,6 +525,46 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
             updateMediaSessionQueue(player.currentTimeline)
+        }
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        super.onPlaybackStateChanged(playbackState)
+        if (playbackState == Player.STATE_READY) {
+            prefetchNextTrack()
+        }
+    }
+
+    private fun prefetchNextTrack() {
+        val nextIndex = player.nextMediaItemIndex
+        if (nextIndex == C.INDEX_UNSET || nextIndex >= player.mediaItemCount) return
+        val nextItem = player.getMediaItemAt(nextIndex)
+        if (nextItem.isLocal) return
+
+        val nextMediaId = nextItem.mediaId.removePrefix("https://youtube.com/watch?v=")
+        if (nextMediaId.isBlank()) return
+
+        if (cache.isCached(nextMediaId, 0L, DEFAULT_CHUNK_LENGTH)) return
+        if (synchronized(streamUriCache) { streamUriCache[nextMediaId] != null }) return
+        if (inFlightResolves.containsKey(nextMediaId)) return
+
+        coroutineScope.launch(Dispatchers.IO) {
+            runCatching {
+                resolveYouTubeStream(
+                    mediaId = nextMediaId,
+                    uriCache = streamUriCache,
+                    inFlightResolves = inFlightResolves,
+                    forceYtDlpIds = forceYtDlpIds,
+                    findMediaItem = { videoId ->
+                        withContext(Dispatchers.Main) {
+                            player.findNextMediaItemById(videoId)
+                        }
+                    },
+                    metadataScope = coroutineScope
+                )
+            }.onFailure {
+                Log.d(TIMING_TAG, "Prefetch failed for mediaId=$nextMediaId: ${it.message}")
+            }
         }
     }
 
@@ -1069,7 +1119,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 }
             },
             context = applicationContext,
-            cache = cache
+            cache = cache,
+            uriCache = streamUriCache,
+            metadataScope = coroutineScope,
+            inFlightResolves = inFlightResolves,
+            forceYtDlpIds = forceYtDlpIds
         ),
         /* extractorsFactory = */
         DefaultExtractorsFactory()
@@ -1335,6 +1389,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
     }
 
+    data class ResolvedStreamMeta(
+        val contentLength: Long?,
+        val userAgent: String? = null,
+        val source: String = "unknown"
+    )
+
+    data class ResolvedStream(
+        val uri: Uri,
+        val meta: ResolvedStreamMeta
+    )
+
     companion object {
         private const val DEFAULT_CACHE_DIRECTORY = "exoplayer"
         private const val DEFAULT_CHUNK_LENGTH = 512 * 1024L
@@ -1357,118 +1422,305 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             SimpleCache(directory, cacheEvictor, createDatabaseProvider(context))
         }
 
+        private suspend fun resolveYouTubeStream(
+            mediaId: String,
+            uriCache: UriCache<String, ResolvedStreamMeta>,
+            inFlightResolves: ConcurrentHashMap<String, Deferred<ResolvedStream>>,
+            forceYtDlpIds: MutableSet<String>,
+            findMediaItem: suspend (videoId: String) -> MediaItem?,
+            metadataScope: CoroutineScope
+        ): ResolvedStream {
+            val totalStartMs = SystemClock.elapsedRealtime()
+            val forceYtDlp = forceYtDlpIds.remove(mediaId)
+
+            if (!forceYtDlp) {
+                synchronized(uriCache) { uriCache[mediaId] }?.let { cachedUri ->
+                    val totalMs = SystemClock.elapsedRealtime() - totalStartMs
+                    Log.d(
+                        TIMING_TAG,
+                        "mediaId=$mediaId source=uriCache innertube_ms=0 ytdlp_ms=0 total_resolve_ms=$totalMs"
+                    )
+                    return ResolvedStream(uri = cachedUri.uri, meta = cachedUri.meta)
+                }
+            }
+
+            inFlightResolves[mediaId]?.let { existing ->
+                val resolved = existing.await()
+                val totalMs = SystemClock.elapsedRealtime() - totalStartMs
+                Log.d(
+                    TIMING_TAG,
+                    "mediaId=$mediaId source=inFlight(${resolved.meta.source}) innertube_ms=0 ytdlp_ms=0 total_resolve_ms=$totalMs"
+                )
+                return resolved
+            }
+
+            val deferred = CompletableDeferred<ResolvedStream>()
+            val previous = inFlightResolves.putIfAbsent(mediaId, deferred)
+            if (previous != null) {
+                val resolved = previous.await()
+                val totalMs = SystemClock.elapsedRealtime() - totalStartMs
+                Log.d(
+                    TIMING_TAG,
+                    "mediaId=$mediaId source=inFlight(${resolved.meta.source}) innertube_ms=0 ytdlp_ms=0 total_resolve_ms=$totalMs"
+                )
+                return resolved
+            }
+
+            try {
+                var innertubeMs = 0L
+                var ytdlpMs = 0L
+
+                val innertubeBody = if (!forceYtDlp) {
+                    val innertubeStartMs = SystemClock.elapsedRealtime()
+                    val body = Innertube.player(PlayerBody(videoId = mediaId))?.getOrNull()
+                    innertubeMs = SystemClock.elapsedRealtime() - innertubeStartMs
+                    body
+                } else null
+
+                val youtubeFormat = innertubeBody?.streamingData?.highestQualityFormat
+                val directUri = youtubeFormat?.url?.let { rawUrl ->
+                    runCatching { rawUrl.toUri() }.getOrNull()
+                }
+
+                val resolved = if (directUri != null && youtubeFormat != null) {
+                    val contentLength = youtubeFormat.contentLength
+                    val userAgent = innertubeBody.context?.client?.userAgent
+                    val meta = ResolvedStreamMeta(
+                        contentLength = contentLength,
+                        userAgent = userAgent,
+                        source = "innertube"
+                    )
+                    synchronized(uriCache) {
+                        uriCache.push(key = mediaId, meta = meta, uri = directUri)
+                    }
+
+                    metadataScope.launch(Dispatchers.IO) {
+                        saveStreamMetadata(
+                            mediaId = mediaId,
+                            findMediaItem = findMediaItem,
+                            durationMs = youtubeFormat.approxDurationMs,
+                            itag = youtubeFormat.itag,
+                            mimeType = youtubeFormat.mimeType,
+                            bitrate = youtubeFormat.averageBitrate ?: youtubeFormat.bitrate,
+                            loudnessDb = innertubeBody.playerConfig?.audioConfig?.normalizedLoudnessDb,
+                            contentLength = contentLength,
+                            lastModified = youtubeFormat.lastModified
+                        )
+                    }
+
+                    val totalMs = SystemClock.elapsedRealtime() - totalStartMs
+                    Log.d(
+                        TIMING_TAG,
+                        "mediaId=$mediaId source=innertube innertube_ms=$innertubeMs ytdlp_ms=0 total_resolve_ms=$totalMs"
+                    )
+                    ResolvedStream(uri = directUri, meta = meta)
+                } else {
+                    val ytdlpStartMs = SystemClock.elapsedRealtime()
+                    val info = runCatching {
+                        Dependencies.runDownload(mediaId)
+                    }.mapCatching {
+                        YouTubeDLResponse.fromString(it)
+                    }.also { it.exceptionOrNull()?.printStackTrace() }.getOrNull()
+                    ytdlpMs = SystemClock.elapsedRealtime() - ytdlpStartMs
+
+                    if (info?.id != mediaId) throw VideoIdMismatchException()
+                    val format = info.formats?.firstOrNull { it.formatId == info.formatId }
+                    val uri = runCatching { info.url?.toUri() }.getOrNull()
+                        ?: throw UnplayableException()
+
+                    val meta = ResolvedStreamMeta(
+                        contentLength = info.fileSize,
+                        userAgent = null,
+                        source = "ytdlp"
+                    )
+                    synchronized(uriCache) {
+                        uriCache.push(key = mediaId, meta = meta, uri = uri)
+                    }
+
+                    metadataScope.launch(Dispatchers.IO) {
+                        saveStreamMetadata(
+                            mediaId = mediaId,
+                            findMediaItem = findMediaItem,
+                            durationMs = youtubeFormat?.approxDurationMs,
+                            itag = info.formatId?.toIntOrNull(),
+                            mimeType = youtubeFormat?.mimeType,
+                            bitrate = format?.abr?.let { (it * 1000).toLong() },
+                            loudnessDb = innertubeBody?.playerConfig?.audioConfig?.normalizedLoudnessDb,
+                            contentLength = info.fileSize,
+                            lastModified = youtubeFormat?.lastModified
+                        )
+                    }
+
+                    val totalMs = SystemClock.elapsedRealtime() - totalStartMs
+                    Log.d(
+                        TIMING_TAG,
+                        "mediaId=$mediaId source=ytdlp innertube_ms=$innertubeMs ytdlp_ms=$ytdlpMs total_resolve_ms=$totalMs"
+                    )
+                    ResolvedStream(uri = uri, meta = meta)
+                }
+
+                deferred.complete(resolved)
+                return resolved
+            } catch (ex: Throwable) {
+                deferred.completeExceptionally(ex)
+                throw ex
+            } finally {
+                inFlightResolves.remove(mediaId, deferred)
+            }
+        }
+
+        private suspend fun saveStreamMetadata(
+            mediaId: String,
+            findMediaItem: suspend (videoId: String) -> MediaItem?,
+            durationMs: Long?,
+            itag: Int?,
+            mimeType: String?,
+            bitrate: Long?,
+            loudnessDb: Float?,
+            contentLength: Long?,
+            lastModified: Long?
+        ) {
+            val mediaItem = runCatching { findMediaItem(mediaId) }.getOrNull()
+            val extras = mediaItem?.mediaMetadata?.extras?.songBundle
+            if (extras?.durationText == null) {
+                durationMs
+                    ?.div(1000)
+                    ?.let(DateUtils::formatElapsedTime)
+                    ?.removePrefix("0")
+                    ?.let { durationText ->
+                        extras?.durationText = durationText
+                        runCatching { Database.updateDurationText(mediaId, durationText) }
+                    }
+            }
+
+            transaction {
+                runCatching {
+                    mediaItem?.let(Database::insert)
+                    Database.insert(
+                        Format(
+                            songId = mediaId,
+                            itag = itag,
+                            mimeType = mimeType,
+                            bitrate = bitrate,
+                            loudnessDb = loudnessDb,
+                            contentLength = contentLength,
+                            lastModified = lastModified
+                        )
+                    )
+                }
+            }
+        }
+
         @Suppress("CyclomaticComplexMethod")
         fun createYouTubeDataSourceResolverFactory(
             context: Context,
             cache: Cache,
             chunkLength: Long? = DEFAULT_CHUNK_LENGTH,
             findMediaItem: suspend (videoId: String) -> MediaItem? = { null },
-            uriCache: UriCache<String, Long?> = UriCache()
-        ): DataSource.Factory = ResolvingDataSource.Factory(
-            ConditionalCacheDataSourceFactory(
-                cacheDataSourceFactory = cache.readOnlyWhen { PlayerPreferences.pauseCache }.asDataSource,
-                upstreamDataSourceFactory = context.defaultDataSource,
-                shouldCache = { !it.isLocal }
-            )
-        ) { dataSpec ->
-            val mediaId = dataSpec.key?.removePrefix("https://youtube.com/watch?v=")
-                ?: error("A key must be set")
+            uriCache: UriCache<String, ResolvedStreamMeta> = UriCache(),
+            metadataScope: CoroutineScope = CoroutineScope(Dispatchers.IO),
+            inFlightResolves: ConcurrentHashMap<String, Deferred<ResolvedStream>> = ConcurrentHashMap(),
+            forceYtDlpIds: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
+        ): DataSource.Factory {
+            val resolvingFactory = ResolvingDataSource.Factory(
+                ConditionalCacheDataSourceFactory(
+                    cacheDataSourceFactory = cache.readOnlyWhen { PlayerPreferences.pauseCache }.asDataSource,
+                    upstreamDataSourceFactory = context.defaultDataSource,
+                    shouldCache = { !it.isLocal }
+                )
+            ) { dataSpec ->
+                val mediaId = dataSpec.key?.removePrefix("https://youtube.com/watch?v=")
+                    ?: error("A key must be set")
 
-            fun DataSpec.ranged(contentLength: Long?) = contentLength?.let {
-                if (chunkLength == null) return@let null
+                fun DataSpec.applyStreamMeta(meta: ResolvedStreamMeta): DataSpec {
+                    val rangedSpec = meta.contentLength?.let { contentLength ->
+                        if (chunkLength == null) return@let null
 
-                val start = dataSpec.uriPositionOffset
-                val length = (contentLength - start).coerceAtMost(chunkLength)
-                val rangeText = "$start-${start + length}"
+                        val start = dataSpec.uriPositionOffset
+                        val length = (contentLength - start).coerceAtMost(chunkLength)
+                        val rangeText = "$start-${start + length}"
 
-                this.subrange(start, length)
-                    .withAdditionalHeaders(mapOf("Range" to "bytes=$rangeText"))
-            } ?: this
-
-            if (
-                dataSpec.isLocal || (
-                    chunkLength != null && cache.isCached(
-                        /* key = */
-                        mediaId,
-                        /* position = */
-                        dataSpec.position,
-                        /* length = */
-                        chunkLength
-                    )
-                    )
-            ) {
-                dataSpec
-            } else {
-                uriCache[mediaId]?.let { cachedUri ->
-                    dataSpec
-                        .withUri(cachedUri.uri)
-                        .ranged(cachedUri.meta)
-                } ?: run {
-                    val body = runBlocking(Dispatchers.IO) {
-                        Innertube.player(PlayerBody(videoId = mediaId))
-                    }?.getOrNull()
-                    val youtubeFormat = body?.streamingData?.highestQualityFormat
-
-                    val info = runCatching {
-                        Dependencies.runDownload(mediaId)
-                    }.mapCatching {
-                        YouTubeDLResponse.fromString(it)
-                    }.also { it.exceptionOrNull()?.printStackTrace() }.getOrNull()
-                    if (info?.id != mediaId) throw VideoIdMismatchException()
-                    val format = info.formats?.firstOrNull { it.formatId == info.formatId }
-
-                    val uri =
-                        runCatching { info.url?.toUri() }.getOrNull() ?: throw UnplayableException()
-
-                    val mediaItem = runCatching {
-                        runBlocking(Dispatchers.IO) { findMediaItem(mediaId) }
-                    }.getOrNull()
-
-                    val extras = mediaItem?.mediaMetadata?.extras?.songBundle
-                    if (extras?.durationText == null) {
-                        body
-                            ?.streamingData
-                            ?.highestQualityFormat
-                            ?.approxDurationMs
-                            ?.div(1000)
-                            ?.let(DateUtils::formatElapsedTime)
-                            ?.removePrefix("0")
-                            ?.let { durationText ->
-                                extras?.durationText = durationText
-                                Database.updateDurationText(mediaId, durationText)
-                            }
-                    }
-
-                    transaction {
-                        runCatching {
-                            mediaItem?.let(Database::insert)
-                            Database.insert(
-                                Format(
-                                    songId = mediaId,
-                                    itag = info.formatId?.toIntOrNull(),
-                                    mimeType = youtubeFormat?.mimeType,
-                                    bitrate = format?.abr?.let { it * 1000 }?.toLong(),
-                                    loudnessDb = body?.playerConfig?.audioConfig?.normalizedLoudnessDb,
-                                    contentLength = info.fileSize,
-                                    lastModified = youtubeFormat?.lastModified
-                                )
+                        this.subrange(start, length)
+                            .withAdditionalHeaders(
+                                buildMap {
+                                    put("Range", "bytes=$rangeText")
+                                    meta.userAgent?.let { put("User-Agent", it) }
+                                }
                             )
-                        }
                     }
 
-                    uriCache.push(
-                        key = mediaId,
-                        meta = info.fileSize,
-                        uri = uri
+                    return rangedSpec ?: meta.userAgent?.let { ua ->
+                        this.withAdditionalHeaders(mapOf("User-Agent" to ua))
+                    } ?: this
+                }
+
+                if (
+                    dataSpec.isLocal || (
+                        chunkLength != null && cache.isCached(
+                            /* key = */
+                            mediaId,
+                            /* position = */
+                            dataSpec.position,
+                            /* length = */
+                            chunkLength
+                        )
+                        )
+                ) {
+                    Log.d(
+                        TIMING_TAG,
+                        "mediaId=$mediaId source=cache innertube_ms=0 ytdlp_ms=0 total_resolve_ms=0"
                     )
+                    dataSpec
+                } else {
+                    val resolved = runBlocking(Dispatchers.IO) {
+                        resolveYouTubeStream(
+                            mediaId = mediaId,
+                            uriCache = uriCache,
+                            inFlightResolves = inFlightResolves,
+                            forceYtDlpIds = forceYtDlpIds,
+                            findMediaItem = findMediaItem,
+                            metadataScope = metadataScope
+                        )
+                    }
 
                     dataSpec
-                        .withUri(uri)
-                        .ranged(info.fileSize)
+                        .withUri(resolved.uri)
+                        .applyStreamMeta(resolved.meta)
                 }
             }
-        }.handleUnknownErrors {
-            uriCache.clear()
-        }.retryIf<Throwable>(maxRetries = 2)
+
+            val fallbackOn403Factory = DataSource.Factory {
+                val delegate = resolvingFactory.createDataSource()
+                object : DataSource by delegate {
+                    override fun open(dataSpec: DataSpec): Long = try {
+                        delegate.open(dataSpec)
+                    } catch (ex: Throwable) {
+                        val responseCode = ex.findCause<InvalidResponseCodeException>()?.responseCode
+                        if (responseCode == 403) {
+                            val mediaId = dataSpec.key?.removePrefix("https://youtube.com/watch?v=")
+                            val cachedSource = mediaId?.let { id ->
+                                synchronized(uriCache) { uriCache[id]?.meta?.source }
+                            }
+                            if (mediaId != null && cachedSource == "innertube") {
+                                Log.w(
+                                    TIMING_TAG,
+                                    "mediaId=$mediaId got HTTP 403 on innertube URL, invalidating uriCache and falling back to ytdlp"
+                                )
+                                forceYtDlpIds.add(mediaId)
+                                synchronized(uriCache) { uriCache.clear() }
+                            }
+                        }
+                        throw ex
+                    }
+
+                    override fun getResponseHeaders(): Map<String, List<String>> =
+                        delegate.responseHeaders
+                }
+            }
+
+            return fallbackOn403Factory.handleUnknownErrors {
+                synchronized(uriCache) { uriCache.clear() }
+            }.retryIf<Throwable>(maxRetries = 2)
+        }
     }
 }

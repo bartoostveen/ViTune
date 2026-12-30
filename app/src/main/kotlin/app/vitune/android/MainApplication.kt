@@ -534,6 +534,11 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
 
         MonetCompat.enablePaletteCompat()
         ServiceNotifications.createAll()
+
+        coroutineScope.launch {
+            runCatching { Dependencies.warmUp() }
+                .onFailure { Log.w(TAG, "Failed to pre-warm Python/yt-dlp", it) }
+        }
     }
 
     override fun newImageLoader(context: PlatformContext) = ImageLoader.Builder(this)
@@ -576,8 +581,20 @@ object Dependencies {
             .also { if (!it.canExecute()) it.setExecutable(true) }
     }
 
+    private val ytDlpCacheDir by lazy {
+        File(application.cacheDir, "yt-dlp")
+            .apply { if (!exists()) mkdirs() }
+            .absolutePath
+    }
+
+    fun warmUp() {
+        py
+        module
+        quickjsPath
+    }
+
     fun runDownload(id: String): String = module
-        .callAttr("download", quickjsPath.absolutePath, id)
+        .callAttr("download", quickjsPath.absolutePath, id, ytDlpCacheDir)
         .toString()
 
     fun upgradeYoutubeDl(packageName: String = "yt-dlp"): Boolean {

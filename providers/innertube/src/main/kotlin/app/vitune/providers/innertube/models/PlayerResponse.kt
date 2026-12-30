@@ -42,10 +42,15 @@ data class PlayerResponse(
         val expiresInSeconds: Long?
     ) {
         val highestQualityFormat: AdaptiveFormat?
-            get() = adaptiveFormats?.filter { it.url != null || it.signatureCipher != null }
+            get() = adaptiveFormats
+                ?.filter { it.url != null || it.signatureCipher != null }
                 ?.let { formats ->
-                    formats.findLast { it.itag == 251 || it.itag == 140 }
-                        ?: formats.maxBy { it.bitrate ?: 0L }
+                    val audioFormats = formats.filter { it.mimeType.startsWith("audio/") }
+                    val candidates = audioFormats.ifEmpty { formats }
+                    candidates.findLast { it.url != null && (it.itag == 251 || it.itag == 140) }
+                        ?: candidates.filter { it.url != null }.maxByOrNull { it.bitrate ?: 0L }
+                        ?: candidates.findLast { it.itag == 251 || it.itag == 140 }
+                        ?: candidates.maxByOrNull { it.bitrate ?: 0L }
                 }
 
         @Serializable
